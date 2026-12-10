@@ -1,0 +1,47 @@
+package com.yieldengine.repository;
+
+import com.yieldengine.entity.UnitTimeLock;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+
+import java.time.Instant;
+import java.util.Optional;
+import java.util.UUID;
+
+@Repository
+public interface UnitTimeLockRepository extends JpaRepository<UnitTimeLock, UUID> {
+
+    Optional<UnitTimeLock> findByReservationId(UUID reservationId);
+
+    @Modifying
+    @Query(value = """
+        INSERT INTO unit_time_locks (id, tenant_id, unit_id, slot_start, period, kind, reservation_id)
+        VALUES (:id, :tenantId, :unitId, :slotStart, CAST(:period AS tstzrange), 'BOOKING', :reservationId)
+        ON CONFLICT DO NOTHING
+        """, nativeQuery = true)
+    int insertBookingIfAvailable(@Param("id") UUID id, @Param("tenantId") UUID tenantId,
+            @Param("unitId") UUID unitId, @Param("slotStart") Instant slotStart,
+            @Param("period") String period, @Param("reservationId") UUID reservationId);
+
+    @Modifying
+    @Query(value = """
+        DELETE FROM unit_time_locks
+        WHERE unit_id = :unitId
+          AND kind = 'HOLD'
+          AND expires_at IS NOT NULL
+          AND expires_at < NOW()
+        """, nativeQuery = true)
+    int deleteExpiredHoldLocksForUnit(@Param("unitId") UUID unitId);
+
+    @Modifying
+    @Query(value = """
+        DELETE FROM unit_time_locks
+        WHERE kind = 'HOLD'
+          AND reservation_id IN (:reservationIds)
+        """, nativeQuery = true)
+    int deleteHoldLocksByReservationIds(@Param("reservationIds") java.util.List<UUID> reservationIds);
+}
+

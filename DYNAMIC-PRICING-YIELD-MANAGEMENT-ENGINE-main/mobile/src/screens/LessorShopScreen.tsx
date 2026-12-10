@@ -1,0 +1,196 @@
+import React, { useMemo, useState } from 'react';
+import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import type { PublishedListing, VenueProviderInfo } from '@/types/domain';
+import { COLORS, RADII, SPACING, TYPOGRAPHY } from '@/theme';
+import { LessorProfileHeader } from '@/components/shop/LessorProfileHeader';
+import { ShopTabsBar, type ShopTabOption } from '@/components/shop/ShopTabsBar';
+import { CourtCard } from '@/components/courts/CourtCard';
+
+interface LessorShopScreenProps {
+  listings: PublishedListing[];
+  selectedProviderId: string;
+  followedProviderIds: string[];
+  onSelectProviderId: (providerId: string) => void;
+  onToggleFollow: (providerId: string) => void;
+  onOpenChat: (providerId: string, court?: PublishedListing) => void;
+  onOpenCourt: (listing: PublishedListing) => void;
+}
+
+export const LessorShopScreen: React.FC<LessorShopScreenProps> = ({
+  listings,
+  selectedProviderId,
+  followedProviderIds,
+  onToggleFollow,
+  onOpenChat,
+  onOpenCourt,
+}) => {
+  const [activeTabId, setActiveTabId] = useState<string>('OVERVIEW');
+  const [searchQuery, setSearchQuery] = useState<string>('');
+
+  const providers = useMemo<VenueProviderInfo[]>(() => {
+    const map = new Map<string, VenueProviderInfo>();
+    listings.forEach((l) => {
+      if (l.provider && !map.has(l.provider.providerId)) {
+        map.set(l.provider.providerId, l.provider);
+      }
+    });
+    return Array.from(map.values());
+  }, [listings]);
+
+  const activeProvider =
+    providers.find((p) => p.providerId === selectedProviderId) ?? providers[0];
+
+  const shopListings = useMemo(
+    () =>
+      activeProvider
+        ? listings.filter((l) => l.provider.providerId === activeProvider.providerId)
+        : [],
+    [listings, activeProvider]
+  );
+
+  const sportTabs = useMemo<ShopTabOption[]>(() => {
+    const seen = new Map<string, string>();
+    shopListings.forEach((item) => {
+      if (!seen.has(item.sportCode)) seen.set(item.sportCode, item.sportName);
+    });
+    return [
+      { id: 'OVERVIEW', label: 'Dạo Gian Hàng' },
+      { id: 'ALL', label: `Tất Cả (${shopListings.length})` },
+      ...Array.from(seen.entries()).map(([code, name]) => ({ id: code, label: name })),
+      { id: 'POLICY', label: 'Chính Sách' },
+    ];
+  }, [shopListings]);
+
+  const filteredListings = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return shopListings.filter((item) => {
+      const matchTab =
+        activeTabId === 'OVERVIEW' || activeTabId === 'ALL' || activeTabId === 'POLICY'
+          ? true
+          : item.sportCode === activeTabId;
+      const matchQuery = !q || item.groupName.toLowerCase().includes(q);
+      return matchTab && matchQuery;
+    });
+  }, [shopListings, activeTabId, searchQuery]);
+
+  if (!activeProvider) {
+    return (
+      <View style={[styles.container, { padding: SPACING.xl, justifyContent: 'center', alignItems: 'center' }]}>
+        <Text style={{ color: COLORS.muted, fontSize: 13 }}>
+          Chưa tải được thông tin gian hàng chủ sân từ máy chủ.
+        </Text>
+      </View>
+    );
+  }
+
+  const isFollowed = followedProviderIds.includes(activeProvider.providerId);
+
+  return (
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={styles.content}
+      showsVerticalScrollIndicator={false}
+    >
+      <View style={styles.profileRibbon}>
+        <Text style={styles.profileRibbonText}>
+          Hồ sơ Bên cho thuê • ✓ Đã thẩm định KYC
+        </Text>
+      </View>
+
+      <LessorProfileHeader
+        provider={activeProvider}
+        courtGroupsCount={shopListings.length}
+        isFollowed={isFollowed}
+        onToggleFollow={() => onToggleFollow(activeProvider.providerId)}
+        onPressChat={() => onOpenChat(activeProvider.providerId, shopListings[0])}
+      />
+
+      <View style={styles.tabsWrapper}>
+        <ShopTabsBar
+          tabs={sportTabs}
+          activeTabId={activeTabId}
+          onSelectTab={setActiveTabId}
+        />
+
+        {activeTabId !== 'POLICY' ? (
+          <View style={styles.searchPad}>
+            <TextInput
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              placeholder={`Tìm sân tại ${activeProvider.providerName}...`}
+              placeholderTextColor={COLORS.subtleText}
+              style={styles.searchInput}
+            />
+          </View>
+        ) : null}
+      </View>
+
+      {activeTabId === 'POLICY' ? (
+        <View style={styles.policyCard}>
+          <Text style={styles.policyTitle}>Chính sách Hoàn hủy &amp; Bảo lãnh</Text>
+          <Text style={styles.policyBody}>{activeProvider.platformGuarantee}</Text>
+          <Text style={styles.policyRule}>
+            • Hoàn tiền tự động theo bậc thời gian hủy trong chính sách cơ sở.
+          </Text>
+          <Text style={styles.policyRule}>
+            • Mưa bão / lỗi mặt sân do cơ sở: hoàn 100% khoản đã thu online.
+          </Text>
+        </View>
+      ) : (
+        <View style={styles.cardsStack}>
+          {filteredListings.map((item) => (
+            <CourtCard
+              key={item.groupId}
+              listing={item}
+              onPressCourt={onOpenCourt}
+              onPressAskChat={(court) => onOpenChat(activeProvider.providerId, court)}
+            />
+          ))}
+        </View>
+      )}
+    </ScrollView>
+  );
+};
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: COLORS.canvas },
+  content: { padding: SPACING.lg, gap: SPACING.md, paddingBottom: 32 },
+  profileRibbon: {
+    backgroundColor: COLORS.mint,
+    borderRadius: RADII.pill,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 6,
+    alignSelf: 'flex-start',
+  },
+  profileRibbonText: { fontSize: 11, fontWeight: '700', color: COLORS.mintInk },
+  tabsWrapper: {
+    backgroundColor: COLORS.white,
+    borderRadius: RADII.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    overflow: 'hidden',
+  },
+  searchPad: { padding: SPACING.md, borderTopWidth: 1, borderTopColor: COLORS.borderLight },
+  searchInput: {
+    backgroundColor: COLORS.surfaceSoft,
+    borderRadius: RADII.pill,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
+    fontSize: 13,
+    color: COLORS.ink,
+  },
+  cardsStack: { gap: SPACING.md },
+  policyCard: {
+    backgroundColor: COLORS.white,
+    borderRadius: RADII.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: SPACING.lg,
+    gap: SPACING.sm,
+  },
+  policyTitle: { ...TYPOGRAPHY.sectionTitle, color: COLORS.ink },
+  policyBody: { ...TYPOGRAPHY.body, color: COLORS.muted },
+  policyRule: { ...TYPOGRAPHY.body, color: COLORS.ink },
+});
